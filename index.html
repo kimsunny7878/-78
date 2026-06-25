@@ -1,0 +1,265 @@
+import React, { useReducer, useEffect } from 'react';
+import { Delete } from 'lucide-react';
+
+// 계산기 작동에 필요한 액션 타입들
+const ACTIONS = {
+  ADD_DIGIT: 'add-digit',
+  CHOOSE_OPERATION: 'choose-operation',
+  CLEAR: 'clear',
+  DELETE_DIGIT: 'delete-digit',
+  EVALUATE: 'evaluate',
+};
+
+// 상태 관리를 위한 리듀서 함수
+function reducer(state, { type, payload }) {
+  switch (type) {
+    case ACTIONS.ADD_DIGIT:
+      if (state.overwrite) {
+        return {
+          ...state,
+          currentOperand: payload.digit,
+          overwrite: false,
+        };
+      }
+      if (payload.digit === '0' && state.currentOperand === '0') return state;
+      if (payload.digit === '.' && state.currentOperand?.includes('.')) return state;
+      return {
+        ...state,
+        currentOperand: `${state.currentOperand || ''}${payload.digit}`,
+      };
+
+    case ACTIONS.CHOOSE_OPERATION:
+      if (state.currentOperand == null && state.previousOperand == null) {
+        return state;
+      }
+      if (state.currentOperand == null) {
+        return {
+          ...state,
+          operation: payload.operation,
+        };
+      }
+      if (state.previousOperand == null) {
+        return {
+          ...state,
+          operation: payload.operation,
+          previousOperand: state.currentOperand,
+          currentOperand: null,
+        };
+      }
+      return {
+        ...state,
+        previousOperand: evaluate(state),
+        operation: payload.operation,
+        currentOperand: null,
+      };
+
+    case ACTIONS.CLEAR:
+      return {};
+
+    case ACTIONS.DELETE_DIGIT:
+      if (state.overwrite) {
+        return {
+          ...state,
+          overwrite: false,
+          currentOperand: null,
+        };
+      }
+      if (state.currentOperand == null) return state;
+      if (state.currentOperand.length === 1) {
+        return { ...state, currentOperand: null };
+      }
+      return {
+        ...state,
+        currentOperand: state.currentOperand.slice(0, -1),
+      };
+
+    case ACTIONS.EVALUATE:
+      if (
+        state.operation == null ||
+        state.currentOperand == null ||
+        state.previousOperand == null
+      ) {
+        return state;
+      }
+      return {
+        ...state,
+        overwrite: true,
+        previousOperand: null,
+        operation: null,
+        currentOperand: evaluate(state),
+      };
+
+    default:
+      return state;
+  }
+}
+
+// 실제 계산 로직
+function evaluate({ currentOperand, previousOperand, operation }) {
+  const prev = parseFloat(previousOperand);
+  const current = parseFloat(currentOperand);
+  if (isNaN(prev) || isNaN(current)) return '';
+  let computation = '';
+  switch (operation) {
+    case '+':
+      computation = prev + current;
+      break;
+    case '-':
+      computation = prev - current;
+      break;
+    case '×':
+      computation = prev * current;
+      break;
+    case '÷':
+      computation = prev / current;
+      break;
+    default:
+      return '';
+  }
+  return computation.toString();
+}
+
+// 숫자에 쉼표를 추가하기 위한 포맷터
+const INTEGER_FORMATTER = new Intl.NumberFormat('ko-KR', {
+  maximumFractionDigits: 0,
+});
+
+function formatOperand(operand) {
+  if (operand == null) return;
+  const [integer, decimal] = operand.split('.');
+  if (decimal == null) return INTEGER_FORMATTER.format(integer);
+  return `${INTEGER_FORMATTER.format(integer)}.${decimal}`;
+}
+
+export default function App() {
+  const [{ currentOperand, previousOperand, operation }, dispatch] = useReducer(
+    reducer,
+    {}
+  );
+
+  // 키보드 이벤트 핸들러
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      const { key } = e;
+      if (/[0-9.]/.test(key)) {
+        e.preventDefault();
+        dispatch({ type: ACTIONS.ADD_DIGIT, payload: { digit: key } });
+      }
+      if (['+', '-'].includes(key)) {
+        e.preventDefault();
+        dispatch({ type: ACTIONS.CHOOSE_OPERATION, payload: { operation: key } });
+      }
+      if (key === '*') {
+        e.preventDefault();
+        dispatch({ type: ACTIONS.CHOOSE_OPERATION, payload: { operation: '×' } });
+      }
+      if (key === '/') {
+        e.preventDefault();
+        dispatch({ type: ACTIONS.CHOOSE_OPERATION, payload: { operation: '÷' } });
+      }
+      if (key === 'Enter' || key === '=') {
+        e.preventDefault();
+        dispatch({ type: ACTIONS.EVALUATE });
+      }
+      if (key === 'Backspace') {
+        e.preventDefault();
+        dispatch({ type: ACTIONS.DELETE_DIGIT });
+      }
+      if (key === 'Escape') {
+        e.preventDefault();
+        dispatch({ type: ACTIONS.CLEAR });
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
+
+  // 공통 버튼 컴포넌트들
+  const DigitButton = ({ digit, colSpan = false }) => (
+    <button
+      className={`p-4 text-2xl font-medium transition-all duration-200 rounded-2xl active:scale-95 flex items-center justify-center
+        ${colSpan ? 'col-span-2' : ''} 
+        bg-slate-700 hover:bg-slate-600 text-white shadow-sm`}
+      onClick={() => dispatch({ type: ACTIONS.ADD_DIGIT, payload: { digit } })}
+    >
+      {digit}
+    </button>
+  );
+
+  const OperationButton = ({ operation }) => (
+    <button
+      className="p-4 text-3xl font-medium transition-all duration-200 rounded-2xl active:scale-95 bg-amber-500 hover:bg-amber-400 text-white shadow-sm flex items-center justify-center"
+      onClick={() =>
+        dispatch({ type: ACTIONS.CHOOSE_OPERATION, payload: { operation } })
+      }
+    >
+      {operation}
+    </button>
+  );
+
+  return (
+    <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4 selection:bg-amber-500/30">
+      <div className="w-full max-w-[340px] bg-slate-800 rounded-[2.5rem] p-6 shadow-2xl border border-slate-700/50">
+        
+        {/* 디스플레이 영역 */}
+        <div className="flex flex-col items-end justify-end p-4 mb-6 space-y-2 h-32 bg-slate-900 rounded-3xl shadow-inner overflow-hidden break-all">
+          <div className="text-slate-400 text-xl font-medium h-7 flex items-center gap-2">
+            {formatOperand(previousOperand)} {operation}
+          </div>
+          <div className="text-white text-5xl font-semibold tracking-tight leading-none">
+            {formatOperand(currentOperand) || '0'}
+          </div>
+        </div>
+
+        {/* 버튼 그리드 영역 */}
+        <div className="grid grid-cols-4 gap-3">
+          {/* 첫 번째 줄 */}
+          <button
+            className="col-span-2 p-4 text-2xl font-semibold transition-all duration-200 rounded-2xl active:scale-95 bg-slate-500 hover:bg-slate-400 text-slate-950 shadow-sm"
+            onClick={() => dispatch({ type: ACTIONS.CLEAR })}
+          >
+            AC
+          </button>
+          <button
+            className="p-4 flex items-center justify-center transition-all duration-200 rounded-2xl active:scale-95 bg-slate-600 hover:bg-slate-500 text-white shadow-sm"
+            onClick={() => dispatch({ type: ACTIONS.DELETE_DIGIT })}
+          >
+            <Delete size={28} />
+          </button>
+          <OperationButton operation="÷" />
+
+          {/* 두 번째 줄 */}
+          <DigitButton digit="7" />
+          <DigitButton digit="8" />
+          <DigitButton digit="9" />
+          <OperationButton operation="×" />
+
+          {/* 세 번째 줄 */}
+          <DigitButton digit="4" />
+          <DigitButton digit="5" />
+          <DigitButton digit="6" />
+          <OperationButton operation="-" />
+
+          {/* 네 번째 줄 */}
+          <DigitButton digit="1" />
+          <DigitButton digit="2" />
+          <DigitButton digit="3" />
+          <OperationButton operation="+" />
+
+          {/* 다섯 번째 줄 */}
+          <DigitButton digit="0" colSpan={true} />
+          <DigitButton digit="." />
+          <button
+            className="p-4 text-3xl font-medium transition-all duration-200 rounded-2xl active:scale-95 bg-amber-500 hover:bg-amber-400 text-white shadow-sm flex items-center justify-center"
+            onClick={() => dispatch({ type: ACTIONS.EVALUATE })}
+          >
+            =
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
